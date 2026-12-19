@@ -1,0 +1,2 @@
+Item data source: WoW Forever KB by gBlaku, https://github.com/gblaku/wow-forever-kb
+The MIT license covers the original addon code. Third-party game data and trademarks remain with their respective owners.

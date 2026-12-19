@@ -1,0 +1,16 @@
+## Interface: 16001
+## Title: Forever Buff Tracker
+## Notes: Class raid supplies and buff timers
+## Version: 1.2.2
+## SavedVariables: ForeverBuffTrackerSkin
+## SavedVariablesPerCharacter: ForeverBuffTrackerDB, ForeverBuffTrackerMinimapAngle
+ForeverSuite.lua
+Frost.lua
+Items.lua
+Profiles.lua
+Setup.lua
+Durations.lua
+Timers.lua
+Tools.lua
+ForeverBuffTracker.lua
+Minimap.lua
