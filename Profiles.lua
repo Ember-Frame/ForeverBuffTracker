@@ -29,20 +29,6 @@ addon.profiles = {
     Shaman={{"Restoration",list(heal,17030)},{"Elemental",list(caster,250343,17030)},{"Enhancement",list(physical,3829,17030)}},
     Druid={{"Restoration",list(heal,17026)},{"Balance",list(caster,250343,17026)},{"Feral",list(physical,274275,17026)},{"Bear",list(tank,17026)}},
 }
-addon.byID = {}
-local function index(entry)
-    addon.byID[entry[1]]=entry
-    entry.search=(entry[2].." "..entry[3].." "..entry[1]):lower()
-end
-for _,entry in ipairs(addon.catalog) do index(entry) end
-
-function addon.addExtra(id,title)
-    if addon.byID[id] then return end
-    local entry={id,title,"Added"}
-    index(entry)
-    table.insert(addon.catalog,entry)
-end
-
 -- Store the target rank in each profile. Resolve it only for display and use.
 addon.level=60
 local ranks={
@@ -66,18 +52,21 @@ local ranks={
 -- Some endgame supplies have no level listed on their tooltip.
 local suggestedAt={[12451]=55,[12460]=55,[16896]=60,[17026]=50,[17029]=60,
     [21177]=52,[17030]=30,[5140]=22,[20520]=55,[14530]=50}
-function addon.allowed(id)
-    local entry=addon.byID[id]
-    if not entry then return false end
-    local level=entry[5]
-    if not level then
-        local title,_,_,_,required=C_Item.GetItemInfo(id)
-        if not title then return false end
-        entry[5]=required or 1
-        level=entry[5]
-    end
-    return level<=addon.level
+-- Reuse the profile's own rank chains for discovery and localized item roles.
+local function eachRank(id,fn)
+    fn(addon.addItem(id))
+    for _,lower in ipairs(ranks[id] or {}) do fn(addon.addItem(lower)) end
 end
+local function tag(key,value,ids)
+    for _,id in ipairs(ids) do eachRank(id,function(entry) entry[key]=value end) end
+end
+tag("weapon","oil",{20750,20747,20749,20748,12404})
+tag("weapon","imbue",{277500,277501,277502,8928})
+tag("food",true,{13935,13928,249870,250081})
+tag("longBuff",true,{277493,13510,13511,13512,13454,13452,250329,250333,250337,250338,
+    250341,250343,12451,12460,6373,17708,9264,21546})
+for id in pairs(addon.reagents) do addon.addItem(id) end
+for _,id in ipairs({213564,14530,13460}) do addon.addItem(id) end
 function addon.rank(id)
     if addon.allowed(id) and (suggestedAt[id] or 1)<=addon.level then return id end
     if ranks[id] then
@@ -86,17 +75,6 @@ function addon.rank(id)
         end
     end
 end
-function addon.filter(pool,query,selected,mode)
-    local result={}
-    query=query:lower():match("^%s*(.-)%s*$")
-    for _,entry in ipairs(pool) do
-        if addon.allowed(entry[1]) and (mode~=3 or selected[entry[1]]) and entry.search:find(query,1,true) then
-            result[#result+1]=entry
-        end
-    end
-    return result
-end
-
 -- The three Forever talent trees are ordered left to right. Several trees
 -- share a starter list, but each tree keeps its own saved choices.
 local trees={
@@ -179,31 +157,19 @@ local function includeProtection(ids)
         if not have[id] then table.insert(ids,id) end
     end
 end
-for _,profiles in pairs(addon.profiles) do
-    for _,profile in ipairs(profiles) do includeProtection(profile[2]) end
-end
--- Migrate once so manually opting back in through the catalog still works.
-local function removePotions(profile,kind)
-    if not profile or not profile.tracked then return end
-    for i=#profile.tracked,1,-1 do
-        local entry=addon.byID[profile.tracked[i]]
-        if entry and (entry[2]:match(kind.." Potion$") or entry[2]:match(kind.." Draught$"))
-            and not entry[2]:find("Writ:",1,true) then
-            table.remove(profile.tracked,i)
+for class,profiles in pairs(addon.profiles) do
+    for _,profile in ipairs(profiles) do
+        includeProtection(profile[2])
+        for _,id in ipairs(profile[2]) do
+            eachRank(id,function(entry)
+                entry[6]=entry[6] or {}
+                entry[6][class]=true
+            end)
         end
     end
 end
-
+for id in pairs(addon.schools) do addon.addItem(id) end
 function addon.initBuilds(db)
-    local function migrate(kind,flag)
-        if db[flag] then return end
-        removePotions(db,kind)
-        removePotions(db.legacy,kind)
-        for _,profile in pairs(db.builds or {}) do removePotions(profile,kind) end
-        db[flag]=true
-    end
-    migrate("Mana","manaPotionsRemoved")
-    migrate("Healing","healingPotionsRemoved")
     if not db.builds then
         db.builds={}
         if db.class then

@@ -1,16 +1,18 @@
 # Forever Buff Tracker
 
-**WoW Forever 1.60.1** · 1.2.2 · [Download on CurseForge](https://www.curseforge.com/wow/addons/forever-buff-tracker) · [Report a bug or suggest a feature](https://github.com/Ember-Frame/ForeverBuffTracker/issues/new)
+**WoW Forever 1.60.1** · 1.3.0 · [Download on CurseForge](https://www.curseforge.com/wow/addons/forever-buff-tracker) · [Report a bug or suggest a feature](https://github.com/Ember-Frame/ForeverBuffTracker/issues/new)
 
 Track consumables, buff durations and missing group buffs. Check bag supplies against your targets and see bank stock from your last bank visit.
 
+## New in 1.3.0
+
+The local catalog starts with class presets and your saved selections. The game supplies item names, level requirements and aura durations. The old static catalog is no longer included. In the editor, click **Bags** to find consumables you carry or enter a number and click **Add ID**. Open your bank to check the supplies on your current list.
+
 ## Getting started
 
-1. Download the addon from CurseForge and extract the **ForeverBuffTracker** folder into your game's **Interface/AddOns** directory.
+1. Download [ForeverBuffTracker-1.3.0.zip](ForeverBuffTracker-1.3.0.zip) or use CurseForge and extract the **ForeverBuffTracker** folder into your game's **Interface/AddOns** directory.
 2. Restart the game and enable **Forever Buff Tracker** in the AddOns menu.
 3. Enter **/fbt edit** in chat. Choose the items to track outside combat. Use `/fbt stock` with the tracker expanded to refresh your counts. See the [checklist](Checklist.md) for details.
-
-
 
 ## Feedback in English or German
 

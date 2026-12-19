@@ -31,19 +31,19 @@ addon.editorHeader:SetSize(504,55)
 local prompt=text(24,44,"GameFontHighlight","Choose your class")
 local summary=text(23,550,"GameFontNormalSmall","")
 local search=CreateFrame("EditBox",nil,window,"InputBoxTemplate")
-search:SetSize(322,24)
+search:SetSize(257,24)
 search:SetPoint("TOPLEFT",31,-214)
 search:SetAutoFocus(false)
 search:SetMaxLetters(80)
 search:SetScript("OnEscapePressed",function(self) self:ClearFocus() end)
-local hint=text(32,220,"GameFontDisableSmall","Search by name, category or item ID")
+local hint=text(32,220,"GameFontDisableSmall","Name, category or ID")
 local function selection()
     local tracked,extra,seen={},{},{}
     local function append(entry)
         local id=entry[1]
         if selected[id] and not seen[id] then
             table.insert(tracked,targets[id] or id)
-            if entry[3]=="Added" then extra[id]=entry[2] end
+            if db.knownItems[id] then extra[id]=entry[2] end
             seen[id]=true
         end
     end
@@ -52,7 +52,7 @@ local function selection()
     for _,id in ipairs(locked) do
         table.insert(tracked,id)
         local entry=addon.byID[id]
-        if entry and entry[3]=="Added" then extra[id]=entry[2] end
+        if entry and db.knownItems[id] then extra[id]=entry[2] end
     end
     return tracked,extra
 end
@@ -127,7 +127,7 @@ local function choose(c,s,defaults,draft)
         -- Keep the class recommendations first, then offer other buff options.
         for _,entry in ipairs(addon.catalog) do
             local classes=entry[6]
-            if classes and (classes=="All" or classes:find(c,1,true)) and addon.allowed(entry[1]) then
+            if classes and classes[c] and addon.allowed(entry[1]) then
                 recommend(entry[1])
             end
         end
@@ -138,7 +138,12 @@ local function choose(c,s,defaults,draft)
         if profiles[i] then b:SetText(profiles[i][1]); b:SetEnabled(i~=s) end
     end
     prompt:SetText("Level "..addon.level.."   "..(db.activeTree and "Active tree: "..db.activeTree or "Choose your class and role").."    |cffffd100"..c.." / "..profiles[s][1].."|r")
-    changeMode(1)
+    if draft then
+        local first=offset
+        filter()
+        offset=math.min(first,math.max(0,math.floor((#results-1)/12)*12))
+        draw()
+    else changeMode(1) end
     updatePreview()
 end
 function addon.refreshEditorLevel()
@@ -151,7 +156,7 @@ for i,c in ipairs(addon.classes) do
     end)
 end
 for i=1,4 do roles[i]=button(22+120*(i-1),144,117,"",function() choose(class,i) end) end
-for i,t in ipairs({"Raid picks","All consumables","Selected"}) do
+for i,t in ipairs({"Raid picks","Item catalog","Selected"}) do
     tabs[i]=button(22+160*(i-1),182,157,t,function() changeMode(i) end)
 end
 for i=1,12 do
@@ -200,18 +205,18 @@ window:SetScript("OnMouseWheel",function(_,d) scroll(d>0 and -12 or 12) end)
 button(356,542,68,"Prev",function() scroll(-12) end)
 button(430,542,68,"Next",function() scroll(12) end)
 search:SetScript("OnTextChanged",function() if selected then filter() end end)
+button(298,214,58,"Bags",function()
+    if InCombatLockdown() then summary:SetText("Edit after combat.");return end
+    addon.learnBags()
+    changeMode(2)
+end)
 local function addID()
     if InCombatLockdown() then summary:SetText("Edit after combat."); return end
-    local id=tonumber(search:GetText():match("^%s*(%d+)%s*$"))
+    local id=tonumber(search:GetText():match("^%s*(%d+)%s*$") or search:GetText():match("item:(%d+)"))
     if not id or id<1 or id>2147483647 then summary:SetText("Enter a numeric item ID first."); return end
-    if not addon.byID[id] then
-        local title=C_Item.GetItemInfo(id)
-        local category=select(6,C_Item.GetItemInfoInstant(id))
-        if category and category~=0 then summary:SetText("That item is not a consumable."); return end
-        if not title or not category then summary:SetText("Unknown ID or loading. Try again shortly."); return end
-        addon.addExtra(id,title)
-    end
-    if not addon.allowed(id) then summary:SetText("Requires a higher level."); return end
+    local ok,message=addon.learnItem(id)
+    if not ok then summary:SetText(message or "Check the item ID.");return end
+    search:SetText(tostring(id))
     selected[id]=true
     updatePreview(id)
     mode=2
@@ -238,6 +243,7 @@ function addon.cancelEdit()
 end
 function addon.setup(settings,onSave,onPreview,parent)
     db,apply,preview=settings,onSave,onPreview
+    addon.retryMissing()
     window:SetParent(parent)
     window:ClearAllPoints()
     window:SetPoint("TOPLEFT",parent,"TOPLEFT",addon.trackerWidth,0)

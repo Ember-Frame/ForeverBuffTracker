@@ -13,7 +13,7 @@ local function minimum(id)
     if db.minimum[id]~=nil then return db.minimum[id] end
     return 1
 end
-local function needed(id) return math.max(0,minimum(id)-count(id)) end
+local function needed(id,bags) return math.max(0,minimum(id)-bags) end
 function addon.uses(id,bags)
     return math.max(bags or count(id),C_Item.GetItemCount(id,false,true) or 0)
 end
@@ -213,15 +213,16 @@ local function draw()
         row.result:SetShown(id~=nil)
         if id then
             row.title:SetText(addon.title(id))
+            local bags
             if view==2 then row.count:SetText(db.used[id])
             else
-                local bags=count(id)
+                bags=count(id)
                 local uses=addon.uses(id,bags)
                 row.count:SetText(bags==uses and bags or bags.."/"..uses)
             end
             row.min:SetText(tostring(minimum(id)))
             row.price:SetText(tostring((db.prices[id] or 0)/10000))
-            row.result:SetText(view==2 and ((db.prices[id] or 0)>0 and money(cost(id)) or "?") or needed(id))
+            row.result:SetText(view==2 and ((db.prices[id] or 0)>0 and money(cost(id)) or "?") or needed(id,bags))
         end
     end
     local range=#contents==0 and "No items" or string.format("%d–%d / %d",first,math.min(first+9,#contents),#contents)
@@ -281,6 +282,9 @@ function addon.initTools(settings,refresh)
     db.context=db.context or (addon.level<60 and "Leveling" or "Raid")
     if db.sort==nil then db.sort=true end
 end
+function addon.refreshStockTools()
+    if window:IsShown() and view==1 and (not GetCurrentKeyBoardFocus or not GetCurrentKeyBoardFocus()) then draw() end
+end
 function addon.account(event,unit,spell)
     if event=="PLAYER_ENTERING_WORLD" then
         if window:IsShown() then commit() end
@@ -289,7 +293,6 @@ function addon.account(event,unit,spell)
         if window:IsShown() then draw() end
     elseif event=="BAG_UPDATE_DELAYED" then
         for id in pairs(casts) do checkUse(id,false) end
-        if not InCombatLockdown() and window:IsShown() and view==1 and (not GetCurrentKeyBoardFocus or not GetCurrentKeyBoardFocus()) then draw() end
     elseif event=="UNIT_SPELLCAST_SUCCEEDED" and unit=="player" and not (issecretvalue and issecretvalue(spell)) then itemCast(spell)
     end
 end

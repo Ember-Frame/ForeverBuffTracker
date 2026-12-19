@@ -23,6 +23,7 @@ local enchants={
     [8711]=277494,[8716]=277500,[8717]=277501,
 }
 local function weaponGroup(entry)
+    if entry.weapon then return entry.weapon end
     local name=entry[2]
     if name:find("^Scroll of Imbue ") or name:find("Poison [IV]+$") then return "imbue" end
     if name:find(" Oil$") or name:find("Sharpening Stone$") or name:find("Weightstone$") then return "oil" end
@@ -56,24 +57,46 @@ function addon.groups(ids)
     end
     return only
 end
-function addon.status(only)
-    local status={only=only}
-    if C_Item.GetWeaponEnchantInfo and Enum.WeaponSlot then
-        local effects=C_Item.GetWeaponEnchantInfo(Enum.WeaponSlot.MainHand)
-        if readable(effects) then
-            for _,e in ipairs(effects) do
-                if readable(e.timeLeft) and e.timeLeft>0 and readable(e.enchantType) then
-                    local group
-                    if e.enchantType==Enum.ItemEnchantType.Imbue then group="imbue"
-                    elseif e.enchantType==Enum.ItemEnchantType.Temporary then group="oil" end
-                    if group then
-                        local id=readable(e.enchantID) and enchants[e.enchantID]
-                        status[group]={id=id,seconds=e.timeLeft/1000}
+-- Inventory events invalidate the snapshot. Display ticks only subtract time.
+local weapon={}
+function addon.weaponChanged(item)
+    if not item or (addon.byID[item] and weaponGroup(addon.byID[item])) then weapon.valid=nil end
+end
+local function weaponStatus(status,now)
+    if not weapon.valid or (weapon.nextExpiry and now>=weapon.nextExpiry) then
+        weapon={valid=true}
+        local function remember(group,ms,key)
+            if not group or not readable(ms) or type(ms)~="number" or ms<=0 then return end
+            local id=readable(key) and enchants[key]
+            -- An unrecognized positive ID isn't evidence of a particular oil.
+            if not id and readable(key) and key~=0 then return end
+            if weapon[group] and not id then return end
+            local ends=now+ms/1000
+            weapon[group]={id=id,expires=ends}
+            weapon.nextExpiry=math.min(weapon.nextExpiry or ends,ends)
+        end
+        if C_Item.GetWeaponEnchantInfo and Enum and Enum.WeaponSlot and Enum.ItemEnchantType then
+            local effects=C_Item.GetWeaponEnchantInfo(Enum.WeaponSlot.MainHand)
+            if readable(effects) and type(effects)=="table" and (not canaccesstable or canaccesstable(effects)) then
+                for _,e in ipairs(effects) do
+                    if readable(e) and (not canaccesstable or canaccesstable(e)) and readable(e.enchantType) then
+                        if e.enchantType==Enum.ItemEnchantType.Imbue then remember("imbue",e.timeLeft,e.enchantID)
+                        elseif e.enchantType==Enum.ItemEnchantType.Temporary then remember("oil",e.timeLeft,e.enchantID) end
                     end
                 end
             end
+        elseif GetWeaponEnchantInfo then
+            local active,ms,_,key=GetWeaponEnchantInfo()
+            if readable(active) and active then remember("oil",ms,key) end
         end
     end
+    local oil,imbue=weapon.oil,weapon.imbue
+    if oil then status.oil={id=oil.id,seconds=oil.expires-now} end
+    if imbue then status.imbue={id=imbue.id,seconds=imbue.expires-now} end
+end
+function addon.status(only)
+    local status={only=only}
+    if only and (only.oil or only.imbue) then weaponStatus(status,GetTime()) end
     local food,_,duration=remaining(C_UnitAuras.GetPlayerAuraBySpellID(1249520))
     if not food then food,_,duration=byName(C_Spell.GetSpellName(1249520) or C_Spell.GetSpellName(19705) or "Well Fed") end
     status.food,status.foodDuration=food,duration
@@ -157,9 +180,10 @@ function addon.inspect(id,status,food)
         seconds,shared,duration=addon.buff(id,status)
     end
     local entry=addon.byID[id]
+    if addon.rememberDuration then addon.rememberDuration(id,duration) end
     local required=id<0 or id==food or (entry and entry[4]~="food" and
         not addon.schools[id] and entry[3]~="Potions" and
-        (entry[3]=="Flasks" or entry[3]=="Elixirs" or weaponGroup(entry) or
+        (entry.longBuff or entry[3]=="Flasks" or entry[3]=="Elixirs" or weaponGroup(entry) or
         (addon.durations[id] or 0)>=300))
     local active=seconds and seconds>0
     return {required=not not required,seconds=seconds,shared=shared,

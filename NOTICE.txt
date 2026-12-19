@@ -1,2 +1,3 @@
-Item data source: WoW Forever KB by gBlaku, https://github.com/gblaku/wow-forever-kb
-The MIT license covers the original addon code. Third-party game data and trademarks remain with their respective owners.
+Forever Buff Tracker 1.3.0 builds its item catalog locally from class presets, saved selections and item IDs added by the player. The game client provides item information and aura durations. No external item database is bundled.
+Earlier versions used WoW Forever KB by gBlaku (https://github.com/gBlaku/wow-forever-kb).
+The MIT license covers the original addon code. Game data and trademarks remain with their respective owners.

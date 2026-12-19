@@ -52,7 +52,7 @@ function S.decode(code)
     assert(#code<=16000)
     local class,key,content=code:match("^FV1:([A-Z]+):([a-z]+):([%d,]+):END$")
     local _,player=UnitClass("player")
-    assert(class==player and (key=="aggro" or key=="buffs" or key=="cdm"))
+    assert(class==player and (key=="aggro" or key=="buffs"))
     local parts=S.parts(content)
     assert(table.concat(parts,",")==content)
     local module=assert(S[key])
@@ -60,7 +60,7 @@ function S.decode(code)
 end
 
 -- One per-character restore point, stored inside each loaded addon.
-local dbNames={"ForeverAggroDB","ForeverBuffTrackerDB","ForeverCooldownManagerDB"}
+local dbNames={"ForeverAggroDB","ForeverBuffTrackerDB"}
 function S.snapshot(restore)
     local updates={}
     for _,name in ipairs(dbNames) do
@@ -86,8 +86,8 @@ end
 local hub
 local function createHub()
     local p=CreateFrame("Frame","ForeverSuiteSettings",UIParent,"BackdropTemplate,SecureHandlerStateTemplate")
-    p:SetSize(474,544)
-    p:SetScale(math.min(1,UIParent:GetWidth()/490,UIParent:GetHeight()/560))
+    p:SetSize(474,450)
+    p:SetScale(math.min(1,UIParent:GetWidth()/490,UIParent:GetHeight()/466))
     p:SetPoint("CENTER")
     p:SetFrameStrata("DIALOG")
     p:SetClampedToScreen(true)
@@ -124,7 +124,7 @@ local function createHub()
         cmd(arg or "")
     end
     button(20,54,139,"Aggro",function() open("FOREVERAGGRO") end)
-    button(167,54,139,"Cooldowns",function() open("FOREVERCDM") end)
+    button(167,54,139,"Cooldowns",function() open("EMBERFRAMECDM") end)
     button(314,54,140,"Buffs",function() open("FOREVERBUFFTRACKER","edit") end)
     button(20,86,139,"Stock & profiles",function() open("FOREVERBUFFTRACKER","tools") end)
     local gridButton
@@ -132,8 +132,8 @@ local function createHub()
         toggleGrid()
         gridButton:SetText(S.grid and "Grid: On" or "Grid: Off")
     end)
-    button(314,86,140,"CDM setup",function() open("FOREVERCDM","setup") end)
-    label(123,"Grid snaps the tracker corner and unlocked cooldown block center.")
+    button(314,86,140,"CDM setup",function() open("EMBERFRAMECDM","setup") end)
+    label(123,"Use the grid to align your panels.")
     label(154,"Share an active profile","GameFontNormal")
     label(176,"Export one module or paste a code from a player of the same class.")
     local box=CreateFrame("EditBox",nil,p,"InputBoxTemplate")
@@ -168,9 +168,9 @@ local function createHub()
     end)
     box:SetScript("OnTextChanged",clear)
     button(242,309,212,"Clear",function() box:SetText(""); clear(); status:SetText("") end)
-    for i,key in ipairs({"aggro","cdm","buffs"}) do
+    for i,key in ipairs({"aggro","buffs"}) do
         local mod=key
-        button(20+(i-1)*147,198,139,({"Export Aggro","Export CDM","Export Buffs"})[i],function()
+        button(20+(i-1)*222,198,212,({"Export Aggro","Export Buffs"})[i],function()
             local ok,code=pcall(S.encode,mod)
             if not ok then status:SetText("Profile unavailable or too large."); return end
             box:SetText(code)
@@ -179,29 +179,9 @@ local function createHub()
             status:SetText("Press Ctrl+C to copy. No player names or bag counts are included.")
         end)
     end
-    label(352,"Positions stay local. Import affects the active role, buff list or CDM rows.")
-    local macro="/cast Cannibalize(Racial)\n/use Conjured Sparkling Water"
-    label(382,"Cannibalize + Conjured Sparkling Water","GameFontNormal")
-    local use=CreateFrame("Button",nil,p,"UIPanelButtonTemplate,SecureActionButtonTemplate")
-    use:SetSize(139,25)
-    use:SetPoint("TOPLEFT",20,-405)
-    use:SetText("Use now")
-    use:RegisterForClicks("AnyDown","AnyUp")
-    use:SetAttribute("type1","macro")
-    use:SetAttribute("macrotext1",macro)
-    local feedback=label(440,"Requires a valid corpse and water. Both effects may not stack.")
-    button(167,405,287,"Save character macro",function()
-        local name="ForeverWater"
-        local existing=GetMacroIndexByName(name)
-        if existing and existing>0 then
-            feedback:SetText(GetMacroBody(existing)==macro and "ForeverWater is already in /macro." or "Name already taken. Existing macro kept.")
-            return
-        end
-        local ok,id=pcall(CreateMacro,name,134400,macro,true)
-        feedback:SetText(ok and id and id>0 and "Saved ForeverWater. Drag it from /macro to your action bar." or "Could not save. Check free character macro slots.")
-    end)
+    label(352,"Positions stay local. Import affects the active role or buff list.")
     local confirmation
-    local backupInfo=label(508,"Character settings only. Restore swaps the backup and reloads the UI.")
+    local backupInfo=label(414,"Character settings only. Restore swaps the backup and reloads the UI.")
     local function backup(action)
         if confirmation~=action then
             confirmation=action
@@ -216,8 +196,8 @@ local function createHub()
         if not ok then backupInfo:SetText("No complete backup for the loaded addons."); return end
         if restore then reload() else backupInfo:SetText("Backup saved for "..count.." loaded addon(s).") end
     end
-    button(20,471,212,"Backup",function() backup("backup") end)
-    button(242,471,212,"Restore",function() backup("restore") end)
+    button(20,377,212,"Backup",function() backup("backup") end)
+    button(242,377,212,"Restore",function() backup("restore") end)
     p:SetAttribute("_onstate-combat","if newstate == 'hide' then self:Hide() end")
     RegisterStateDriver(p,"combat","[combat] hide; idle")
     p:SetScript("OnShow",function() gridButton:SetText(S.grid and "Grid: On" or "Grid: Off") end)

@@ -1,7 +1,7 @@
 local name,addon=...
 local ice="Interface\\AddOns\\ForeverBuffTracker\\"
 local db,editing,editButton,checkTalents
-local rows,pending={},{}
+local rows={}
 local width=288
 addon.trackerWidth=width
 local panel=CreateFrame("Frame","ForeverBuffTrackerPanel",UIParent,"BackdropTemplate")
@@ -120,7 +120,7 @@ local groupTitle=label(body,"GameFontNormalSmall","BOTTOMLEFT",10,31)
 local groupTiles={}
 local groupHeight=0
 local function groupList()
-    if editing then return {} end
+    if editing or InCombatLockdown() then return {} end
     local ok,result=pcall(addon.missingGroup,db)
     if ok then return result end
     return {}
@@ -161,7 +161,7 @@ local lastRequest={}
 local function requestBuff(self,button)
     local pressed=self.pressedBuff
     self.pressedBuff=nil
-    if button~="LeftButton" or not pressed or not self.entry or self.entry.name~=pressed
+    if InCombatLockdown() or button~="LeftButton" or not pressed or not self.entry or self.entry.name~=pressed
         or not IsInRaid() or editing or db.minimized then return end
     addon.resetProviders()
     for _,entry in ipairs(groupList()) do
@@ -185,7 +185,7 @@ for i=1,10 do
     local tile=CreateFrame("Button",nil,body)
     tile:RegisterForClicks("LeftButtonUp")
     tile:SetScript("OnMouseDown",function(self,button)
-        self.pressedBuff=button=="LeftButton" and IsInRaid() and self.entry and self.entry.name or nil
+        self.pressedBuff=not InCombatLockdown() and button=="LeftButton" and IsInRaid() and self.entry and self.entry.name or nil
     end)
     tile:SetScript("OnClick",requestBuff)
     tile:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight")
@@ -271,7 +271,7 @@ end
 local colors={{1,.22,.15},{1,.54,.07},{.19,.95,.46},{.58,.53,.42}}
 local frostColors={{1,.43,.36},{1,.72,.28},{.33,.82,1},{.55,.66,.76}}
 local function tick()
-    if not state.all then return end
+    if not state.all or InCombatLockdown() then return end
     local snapshot,total,active=inspect(state,db.minimized and not editing)
     if not UnitIsDeadOrGhost("player") then state.last=snapshot end
     local group=groupList()
@@ -343,23 +343,26 @@ local function invalidateStock(id)
 end
 local function scanBank()
     local stock={}
-    for id in pairs(addon.byID) do
-        if id>0 then
-            local total=C_Item.GetItemCount(id,true,false)
-            local bags=C_Item.GetItemCount(id,false,false)
-            if total and bags and total>bags then stock[id]=total-bags end
+    local function track(list)
+        for _,id in ipairs(list or {}) do
+            if id>0 and stock[id]==nil then
+                local total=C_Item.GetItemCount(id,true,false)
+                local bags=C_Item.GetItemCount(id,false,false)
+                if total and bags then stock[id]=math.max(0,total-bags) end
+            end
         end
     end
+    track(state.all)
+    track(state.protection)
     db.bankStock=stock
 end
 local function bankCount(id)
     if not db.bankStock then return "?" end
-    return db.bankStock[id] or 0
+    return db.bankStock[id] or "?"
 end
 local function refresh()
     if not db or not panel:IsShown() then return end
     if db.minimized and not editing then tick(); return end
-    wipe(pending)
     for _,row in ipairs(rows) do
         local id=row.id
         if id and id<0 then
@@ -374,7 +377,6 @@ local function refresh()
                 quantities[id]=count
                 charges[id]=addon.uses and addon.uses(id,count) or count
             end
-            if not C_Item.GetItemInfo(id) then pending[id]=true end
             row.empty=count==0
             local uses=charges[id]
             row.count:SetText(uses~=count and (uses.."x") or count)
@@ -391,6 +393,7 @@ local function refreshStock()
     stockPending=false
     if InCombatLockdown() or not resting() then return end
     if bankOpen and bankDirty then scanBank(); bankDirty=false end
+    if addon.refreshStockTools then addon.refreshStockTools() end
     invalidateStock()
     refresh()
 end
@@ -400,6 +403,7 @@ local function deferStock()
     C_Timer.After(.45,refreshStock)
 end
 function addon.itemUsed(id)
+    addon.weaponChanged(id)
     invalidateStock(id)
     if panel:IsShown() and (editing or not db.minimized) then refresh() end
 end
@@ -545,7 +549,10 @@ bind=function()
     end
     refresh()
 end
+local layoutPending
 layout=function(settings,focus)
+    if InCombatLockdown() then layoutPending=true; return end
+    layoutPending=nil
     if addon.indexItems then addon.indexItems() end
     local items,potions={},{}
     local food,focusIndex
@@ -568,6 +575,7 @@ layout=function(settings,focus)
         for _,spell in ipairs(addon.classRows()) do items[#items+1]=spell end
     end
     state={all=items,protection=potions,food=food,groups=addon.groups(items)}
+    if bankOpen then bankDirty=true;deferStock() end
     state.items,state.potions=ordered(state,inspect(state))
     offset=0
     measure(focusIndex)
@@ -812,11 +820,27 @@ checkTalents=function()
     end
 end
 
+-- Only clear visual feedback. Keep secure buttons and item bindings intact.
+local function pauseChecks()
+    highlightUntil=0
+    heading:SetText("Forever Buff Tracker")
+    activeLabel:SetText("")
+    drawGroup({})
+    groupTitle:Hide()
+    for _,row in ipairs(rows) do
+        row.alert:Hide()
+        row.bar:Hide()
+        row.timer:SetText("")
+        row.nameText:SetTextColor(1,1,1)
+        row.rim:SetVertexColor(1,1,1)
+        row.icon:SetDesaturated(false)
+    end
+end
 local elapsed = 0
-panel:SetScript("OnUpdate",function(_,dt)
+local function updateTracker(_,dt)
     elapsed = elapsed + dt
     if elapsed >= ((db and db.minimized and not editing) and 1 or .5) then elapsed = 0; tick() end
-end)
+end
 local pendingLevel
 local function updateLevel(level)
     if not level or level<1 then return end
@@ -828,7 +852,7 @@ local function updateLevel(level)
 end
 local beforeDeath
 local function remind(reason,previous)
-    if not db.class then return end
+    if InCombatLockdown() or not db.class or not state.all then return end
     local snapshot=inspect(state,true)
     local names={}
     for _,id in ipairs(state.all) do
@@ -845,6 +869,20 @@ local function remind(reason,previous)
         tick()
     end
 end
+local function checkResurrection()
+    if beforeDeath and not InCombatLockdown() and not UnitIsDeadOrGhost("player") then
+        remind("After resurrection",beforeDeath)
+        beforeDeath=nil
+    end
+end
+-- Coalesce item responses, keep editor choices and defer secure row changes in combat.
+local catalogDirty,catalogQueued
+local function refreshCatalog()
+    catalogQueued=false
+    if not catalogDirty or InCombatLockdown() then return end
+    catalogDirty=false
+    if editing then addon.refreshEditorLevel() else layout(db) end
+end
 local events = CreateFrame("Frame")
 events:RegisterEvent("ADDON_LOADED")
 events:SetScript("OnEvent",function(self,event,arg,success,spell)
@@ -859,6 +897,7 @@ events:SetScript("OnEvent",function(self,event,arg,success,spell)
             db.class,db.spec,db.tracked=nil,nil,{}
         end
         if db.class then db.welcomed=true end
+        if addon.initCatalog then addon.initCatalog(db) end
         addon.initBuilds(db)
         addon.level=math.max(1,UnitLevel("player"))
         addon.initTools(db,function() layout(db) end)
@@ -872,6 +911,8 @@ events:SetScript("OnEvent",function(self,event,arg,success,spell)
         self:RegisterEvent("PLAYER_ALIVE")
         self:RegisterEvent("PLAYER_UNGHOST")
         self:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED","player")
+        pcall(self.RegisterUnitEvent,self,"UNIT_INVENTORY_CHANGED","player")
+        self:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
         self:RegisterEvent("PLAYER_LEVEL_UP")
         self:RegisterEvent("BAG_UPDATE_DELAYED")
         self:RegisterEvent("PLAYER_UPDATE_RESTING")
@@ -882,7 +923,12 @@ events:SetScript("OnEvent",function(self,event,arg,success,spell)
         self:RegisterEvent("TRAIT_CONFIG_UPDATED")
         if addon.playerClass and addon.playerClass()=="Mage" then self:RegisterEvent("SPELLS_CHANGED") end
         self:RegisterEvent("ACTIVE_COMBAT_CONFIG_CHANGED")
+        if not InCombatLockdown() then panel:SetScript("OnUpdate",updateTracker) end
+        self:RegisterEvent("PLAYER_REGEN_DISABLED")
         self:RegisterEvent("PLAYER_REGEN_ENABLED")
+    elseif event=="PLAYER_REGEN_DISABLED" then
+        panel:SetScript("OnUpdate",nil)
+        pauseChecks()
     elseif event=="BANKFRAME_OPENED" then
         bankOpen=true
         bankDirty=true
@@ -895,6 +941,8 @@ events:SetScript("OnEvent",function(self,event,arg,success,spell)
         if bankOpen then bankDirty=true end
         if event=="BAG_UPDATE_DELAYED" then addon.account(event) end
         if event~="PLAYERBANKSLOTS_CHANGED" or bankOpen then deferStock() end
+    elseif event=="UNIT_INVENTORY_CHANGED" or event=="PLAYER_EQUIPMENT_CHANGED" then
+        if event=="UNIT_INVENTORY_CHANGED" or arg==16 then addon.weaponChanged() end
     elseif event=="UNIT_SPELLCAST_SUCCEEDED" then
         addon.account(event,arg,spell)
     elseif event=="GROUP_ROSTER_UPDATE" then
@@ -903,17 +951,13 @@ events:SetScript("OnEvent",function(self,event,arg,success,spell)
         addon.resetProviders()
         remind("Ready check")
     elseif event=="PLAYER_DEAD" then
-        beforeDeath=state.last or inspect(state)
+        beforeDeath=state.last or (not InCombatLockdown() and state.all and inspect(state))
     elseif (event=="PLAYER_ALIVE" or event=="PLAYER_UNGHOST") and beforeDeath then
-        C_Timer.After(1,function()
-            if beforeDeath and not UnitIsDeadOrGhost("player") then
-                remind("After resurrection",beforeDeath)
-                beforeDeath=nil
-            end
-        end)
+        C_Timer.After(1,checkResurrection)
     elseif event=="PLAYER_LEVEL_UP" then
         updateLevel(tonumber(arg))
     elseif event=="PLAYER_ENTERING_WORLD" then
+        addon.weaponChanged()
         addon.account(event)
         updateLevel(UnitLevel("player"))
         if resting() then invalidateStock() end
@@ -927,9 +971,19 @@ events:SetScript("OnEvent",function(self,event,arg,success,spell)
         if resting() then deferStock() end
         if addon.autoProfile then addon.autoProfile() end
         if pendingLevel then updateLevel(pendingLevel) end
+        addon.resetProviders()
+        elapsed=0
+        panel:SetScript("OnUpdate",updateTracker)
+        if catalogDirty then refreshCatalog()
+        elseif layoutPending then layout(db) elseif panel:IsShown() then tick() end
+        checkResurrection()
         if waiting or not skins[ForeverBuffTrackerSkin] then schedule(.2) end
-    elseif event ~= "GET_ITEM_INFO_RECEIVED" or (success and pending[arg]) then
-        refresh()
+    elseif event=="GET_ITEM_INFO_RECEIVED" and addon.itemInfoReady and addon.itemInfoReady(arg,success) then
+        catalogDirty=true
+        if not catalogQueued and not InCombatLockdown() then
+            catalogQueued=true
+            C_Timer.After(.15,refreshCatalog)
+        end
     end
 end)
 
@@ -945,6 +999,9 @@ SlashCmdList.FOREVERBUFFTRACKER = function(msg)
         panel:SetShown(not panel:IsShown())
         if panel:IsShown() then invalidateStock() end
         refresh()
+    elseif (msg=="bigger" or msg=="smaller") and not editing then
+        if not panel:IsShown() then panel:Show();refresh() end
+        resize(msg=="bigger" and .05 or -.05)
     elseif msg=="stock" then
         invalidateStock()
         refresh()
